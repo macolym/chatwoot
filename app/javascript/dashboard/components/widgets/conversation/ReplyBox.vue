@@ -26,7 +26,7 @@ import QuotedEmailPreview from './QuotedEmailPreview.vue';
 import { REPLY_EDITOR_MODES } from 'dashboard/components/widgets/WootWriter/constants';
 import WootMessageEditor from 'dashboard/components/widgets/WootWriter/Editor.vue';
 import AudioRecorder from 'dashboard/components/widgets/WootWriter/AudioRecorder.vue';
-import { AUDIO_FORMATS, MESSAGE_VARIABLES } from 'shared/constants/messages';
+import { AUDIO_FORMATS } from 'shared/constants/messages';
 import { BUS_EVENTS } from 'shared/constants/busEvents';
 import { CMD_AI_ASSIST } from 'dashboard/helper/commandbar/events';
 import { getUndefinedVariablesInMessage } from '@chatwoot/utils';
@@ -68,6 +68,11 @@ import { LOCAL_STORAGE_KEYS } from 'dashboard/constants/localStorage';
 import { FEATURE_FLAGS } from 'dashboard/featureFlags';
 import { LocalStorage } from 'shared/helpers/localStorage';
 import { emitter } from 'shared/helpers/mitt';
+const QUEUE_WAIT_VARIABLE_KEYS = new Set([
+  'conversation.queue_position',
+  'conversation.avg_wait_time_seconds',
+  'conversation.avg_wait_time_minutes',
+]);
 const EmojiIconPicker = defineAsyncComponent(
   () =>
     import('dashboard/components-next/emoji-icon-picker/EmojiIconPicker.vue')
@@ -1013,11 +1018,10 @@ export default {
           });
     },
     async onSendReply() {
-      const knownVariableKeys = new Set(MESSAGE_VARIABLES.map(v => v.key));
       const undefinedVariables = getUndefinedVariablesInMessage({
         message: this.message,
         variables: this.messageVariables,
-      }).filter(v => !knownVariableKeys.has(v));
+      }).filter(v => !QUEUE_WAIT_VARIABLE_KEYS.has(v));
       if (undefinedVariables.length > 0) {
         const undefinedVariablesCount =
           undefinedVariables.length > 1 ? undefinedVariables.length : 1;
