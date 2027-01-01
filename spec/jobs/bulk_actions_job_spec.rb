@@ -62,6 +62,21 @@ RSpec.describe BulkActionsJob do
       expect(conversation_3.reload.assignee_id).to eq(agent.id)
     end
 
+    it 'unassigns conversations when assignee_id is zero' do
+      [conversation_1, conversation_2, conversation_3].each { |c| c.update!(assignee: agent) }
+      params = {
+        type: 'Conversation',
+        fields: { assignee_id: 0 },
+        ids: conversation_ids
+      }
+
+      described_class.perform_now(account: account, params: params, user: agent)
+
+      expect(conversation_1.reload.assignee_id).to be_nil
+      expect(conversation_2.reload.assignee_id).to be_nil
+      expect(conversation_3.reload.assignee_id).to be_nil
+    end
+
     it 'clears AgentBot ownership when bulk reopening conversations' do
       agent_bot = create(:agent_bot, account: account)
       conversations = [conversation_1, conversation_2, conversation_3]

@@ -30,6 +30,30 @@ describe Conversations::AssignmentService do
       end
     end
 
+    context 'when assignee_id is 0' do
+      before do
+        conversation.update!(assignee: agent, ai_assignee: agent_bot)
+      end
+
+      it 'treats zero as unassigned and clears both human and bot assignees' do
+        result = described_class.new(conversation: conversation, assignee_id: 0).perform
+
+        conversation.reload
+        expect(result).to be_nil
+        expect(conversation.assignee_id).to be_nil
+        expect(conversation.assignee_agent_bot_id).to be_nil
+        expect(conversation.ai_assignee_type).to be_nil
+      end
+
+      it 'treats the string zero as unassigned' do
+        result = described_class.new(conversation: conversation, assignee_id: '0').perform
+
+        conversation.reload
+        expect(result).to be_nil
+        expect(conversation.assignee_id).to be_nil
+      end
+    end
+
     context 'when assigning a user' do
       before do
         conversation.update!(ai_assignee: agent_bot, assignee: nil, status: :pending)

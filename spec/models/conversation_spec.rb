@@ -325,6 +325,19 @@ RSpec.describe Conversation do
     end
   end
 
+  describe '#assignee_id normalization' do
+    let(:account) { create(:account) }
+    let(:agent) { create(:user, account: account) }
+
+    it 'treats assignee_id 0 as unassigned' do
+      conversation = create(:conversation, account: account, assignee: agent)
+
+      conversation.update!(assignee_id: 0)
+
+      expect(conversation.reload.assignee_id).to be_nil
+    end
+  end
+
   describe '#update_labels' do
     let(:account) { create(:account) }
     let(:conversation) { create(:conversation, account: account) }

@@ -19,11 +19,11 @@ class Conversations::AssignmentService
         conversation.status = :open
         conversation.waiting_since = Time.current if conversation.waiting_since.blank?
       end
-      conversation.assignee = assignee
+      conversation.assignee = unassigning? ? nil : assignee
       conversation.ai_assignee = nil
       conversation.save!
     end
-    assignee
+    conversation.assignee
   end
 
   def assign_agent_bot
@@ -46,7 +46,13 @@ class Conversations::AssignmentService
     ai_assignee
   end
 
+  def unassigning?
+    assignee_id.blank? || assignee_id.to_i.zero?
+  end
+
   def assignee
+    return nil if unassigning?
+
     @assignee ||= conversation.account.users.find_by(id: assignee_id)
   end
 
