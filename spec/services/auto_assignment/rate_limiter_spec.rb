@@ -85,6 +85,27 @@ RSpec.describe AutoAssignment::RateLimiter do
     end
   end
 
+  describe '#release_assignment' do
+    let(:other_conversation) { create(:conversation, inbox: inbox) }
+
+    it 'removes only the released conversation from the sorted set' do
+      rate_limiter.track_assignment(conversation)
+      rate_limiter.track_assignment(other_conversation)
+
+      rate_limiter.release_assignment(conversation)
+
+      expect(Redis::Alfred.zscore(assignment_key, conversation.id)).to be_nil
+      expect(Redis::Alfred.zscore(assignment_key, other_conversation.id)).not_to be_nil
+      expect(rate_limiter.current_count).to eq(1)
+    end
+
+    it 'is a no-op when the conversation was not tracked' do
+      rate_limiter.track_assignment(other_conversation)
+
+      expect { rate_limiter.release_assignment(conversation) }.not_to change(rate_limiter, :current_count)
+    end
+  end
+
   describe '#current_count' do
     context 'when rate limiting is not enabled' do
       before do
