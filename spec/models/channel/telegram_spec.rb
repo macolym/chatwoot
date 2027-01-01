@@ -3,6 +3,16 @@ require 'rails_helper'
 RSpec.describe Channel::Telegram do
   let(:telegram_channel) { create(:channel_telegram) }
 
+  def telegram_conversation(additional_attributes = { 'chat_id' => '123' })
+    create(:conversation, inbox: telegram_channel.inbox, additional_attributes: additional_attributes)
+  end
+
+  def create_message_without_sender(**attributes)
+    message = create(:message, **attributes)
+    message.update!(sender: nil)
+    message
+  end
+
   describe '#convert_markdown_to_telegram_html' do
     subject { telegram_channel.send(:convert_markdown_to_telegram_html, text) }
 
@@ -96,8 +106,7 @@ RSpec.describe Channel::Telegram do
 
   context 'when a valid message and empty attachments' do
     it 'send message' do
-      message = create(:message, message_type: :outgoing, content: 'test',
-                                 conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' }))
+      message = create_message_without_sender(message_type: :outgoing, content: 'test', conversation: telegram_conversation)
 
       stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
         .with(
@@ -112,9 +121,63 @@ RSpec.describe Channel::Telegram do
       expect(telegram_channel.send_message_on_telegram(message)).to eq('telegram_123')
     end
 
-    it 'send message with markdown converted to telegram HTML' do
-      message = create(:message, message_type: :outgoing, content: '**test** *test* ~test~',
+    it 'prepends outgoing agent name in bold uppercase' do
+      user = create(:user, name: 'Macoly Melo')
+      message = create(:message, message_type: :outgoing, content: 'Oi', sender: user,
                                  conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' }))
+
+      stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
+        .with(
+          body: "chat_id=123&text=#{ERB::Util.url_encode("<b>MACOLY MELO:</b>\nOi")}&reply_markup=&parse_mode=HTML&reply_to_message_id="
+        )
+        .to_return(
+          status: 200,
+          body: { result: { message_id: 'telegram_123' } }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+
+      expect(telegram_channel.send_message_on_telegram(message)).to eq('telegram_123')
+    end
+
+    it 'escapes HTML in the sender name after upcasing' do
+      user = create(:user, name: 'Ana <b>&')
+      message = create(:message, message_type: :outgoing, content: 'Oi', sender: user,
+                                 conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' }))
+
+      stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
+        .with(
+          body: "chat_id=123&text=#{ERB::Util.url_encode("<b>ANA &lt;B&gt;&amp;:</b>\nOi")}&reply_markup=&parse_mode=HTML&reply_to_message_id="
+        )
+        .to_return(
+          status: 200,
+          body: { result: { message_id: 'telegram_123' } }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+
+      expect(telegram_channel.send_message_on_telegram(message)).to eq('telegram_123')
+    end
+
+    it 'does not prepend sender name on private notes' do
+      user = create(:user, name: 'Macoly Melo')
+      message = create(:message, message_type: :outgoing, content: 'Oi', sender: user, private: true,
+                                 conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' }))
+
+      stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
+        .with(
+          body: 'chat_id=123&text=Oi&reply_markup=&parse_mode=HTML&reply_to_message_id='
+        )
+        .to_return(
+          status: 200,
+          body: { result: { message_id: 'telegram_123' } }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+
+      expect(telegram_channel.send_message_on_telegram(message)).to eq('telegram_123')
+    end
+
+    it 'send message with markdown converted to telegram HTML' do
+      message = create_message_without_sender(message_type: :outgoing, content: '**test** *test* ~test~',
+                                              conversation: telegram_conversation)
 
       stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
         .with(
@@ -133,7 +196,7 @@ RSpec.describe Channel::Telegram do
 
     it 'sends raw HTML as escaped text' do
       conversation = create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' })
-      message = create(:message, message_type: :outgoing, content: "<a>\n<b></b></a>asdf", conversation: conversation)
+      message = create_message_without_sender(message_type: :outgoing, content: "<a>\n<b></b></a>asdf", conversation: conversation)
 
       stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
         .with(
@@ -151,10 +214,10 @@ RSpec.describe Channel::Telegram do
     end
 
     it 'send message with reply_markup' do
-      message = create(
-        :message, message_type: :outgoing, content: 'test', content_type: 'input_select',
-                  content_attributes: { 'items' => [{ 'title' => 'test', 'value' => 'test' }] },
-                  conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' })
+      message = create_message_without_sender(
+        message_type: :outgoing, content: 'test', content_type: 'input_select',
+        content_attributes: { 'items' => [{ 'title' => 'test', 'value' => 'test' }] },
+        conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' })
       )
 
       stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
@@ -174,8 +237,8 @@ RSpec.describe Channel::Telegram do
 
     it 'sends message with business_connection_id' do
       additional_attributes = { 'chat_id' => '123', 'business_connection_id' => 'eooW3KF5WB5HxTD7T826' }
-      message = create(:message, message_type: :outgoing, content: 'test',
-                                 conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: additional_attributes))
+      message = create_message_without_sender(message_type: :outgoing, content: 'test',
+                                              conversation: telegram_conversation(additional_attributes))
 
       stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
         .with(
@@ -191,8 +254,7 @@ RSpec.describe Channel::Telegram do
     end
 
     it 'send text message failed' do
-      message = create(:message, message_type: :outgoing, content: 'test',
-                                 conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' }))
+      message = create_message_without_sender(message_type: :outgoing, content: 'test', conversation: telegram_conversation)
 
       stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
         .with(
@@ -227,6 +289,116 @@ RSpec.describe Channel::Telegram do
       allow(Telegram::SendAttachmentsService).to receive(:new).with(message: message).and_return(telegram_attachment_service)
       allow(telegram_attachment_service).to receive(:perform).and_return('telegram_456')
       expect(telegram_channel.send_message_on_telegram(message)).to eq('telegram_456')
+    end
+
+    it 'prepends sender name only when media has no text' do
+      user = create(:user, name: 'Macoly Melo')
+      message = create(:message, message_type: :outgoing, content: '', sender: user,
+                                 conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' }))
+      attachment = message.attachments.new(account_id: message.account_id, file_type: :image)
+      attachment.file.attach(io: Rails.root.join('spec/assets/avatar.png').open, filename: 'avatar.png', content_type: 'image/png')
+      message.save!
+
+      stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMediaGroup")
+        .with do |req|
+          media = JSON.parse(CGI.parse(req.body)['media'].first)
+          media.first['caption'] == '<b>MACOLY MELO:</b>' && media.first['parse_mode'] == 'HTML'
+        end
+        .to_return(
+          status: 200,
+          body: { ok: true, result: [{ message_id: 'telegram_media' }] }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+
+      expect(telegram_channel.send_message_on_telegram(message)).to eq('telegram_media')
+    end
+
+    it 'uses outgoing text and sender name as attachment caption' do
+      user = create(:user, name: 'Macoly Melo')
+      message = create(:message, message_type: :outgoing, content: 'Oi', sender: user,
+                                 conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' }))
+      attachment = message.attachments.new(account_id: message.account_id, file_type: :image)
+      attachment.file.attach(io: Rails.root.join('spec/assets/avatar.png').open, filename: 'avatar.png', content_type: 'image/png')
+      message.save!
+
+      stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMediaGroup")
+        .with do |req|
+          media = JSON.parse(CGI.parse(req.body)['media'].first)
+          media.first['caption'] == "<b>MACOLY MELO:</b>\nOi" && media.first['parse_mode'] == 'HTML'
+        end
+        .to_return(
+          status: 200,
+          body: { ok: true, result: [{ message_id: 'telegram_media' }] }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+
+      expect(telegram_channel.send_message_on_telegram(message)).to eq('telegram_media')
+      expect(a_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")).not_to have_been_made
+    end
+
+    it 'sends text longer than Telegram caption limit as a separate message' do
+      user = create(:user, name: 'Macoly Melo')
+      long_text = 'a' * 1025
+      message = create(:message, message_type: :outgoing, content: long_text, sender: user,
+                                 conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' }))
+      attachment = message.attachments.new(account_id: message.account_id, file_type: :image)
+      attachment.file.attach(io: Rails.root.join('spec/assets/avatar.png').open, filename: 'avatar.png', content_type: 'image/png')
+      message.save!
+
+      stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
+        .to_return(
+          status: 200,
+          body: { result: { message_id: 'telegram_123' } }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+      stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMediaGroup")
+        .to_return(
+          status: 200,
+          body: { ok: true, result: [{ message_id: 'telegram_media' }] }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+
+      expect(telegram_channel.send_message_on_telegram(message)).to eq('telegram_media')
+      expect(a_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
+        .with { |req| req.body.include?(ERB::Util.url_encode("<b>MACOLY MELO:</b>\n#{long_text}")) }).to have_been_made.once
+      expect(a_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMediaGroup")
+        .with { |req| req.body.exclude?('caption') }).to have_been_made.once
+    end
+
+    it 'keeps reply markup when input_select message has an attachment' do
+      user = create(:user, name: 'Macoly Melo')
+      message = create(
+        :message, message_type: :outgoing, content: 'test', content_type: 'input_select', sender: user,
+                  content_attributes: { 'items' => [{ 'title' => 'test', 'value' => 'test' }] },
+                  conversation: create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' })
+      )
+      attachment = message.attachments.new(account_id: message.account_id, file_type: :image)
+      attachment.file.attach(io: Rails.root.join('spec/assets/avatar.png').open, filename: 'avatar.png', content_type: 'image/png')
+      message.save!
+
+      reply_markup_encoded = '%7B%22one_time_keyboard%22%3Atrue%2C%22inline_keyboard%22%3A%5B%5B%7B%22text%22%3A' \
+                             '%22test%22%2C%22callback_data%22%3A%22test%22%7D%5D%5D%7D'
+      stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")
+        .with(
+          body: "chat_id=123&text=#{ERB::Util.url_encode("<b>MACOLY MELO:</b>\ntest")}" \
+                "&reply_markup=#{reply_markup_encoded}&parse_mode=HTML&reply_to_message_id="
+        )
+        .to_return(
+          status: 200,
+          body: { result: { message_id: 'telegram_123' } }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+      stub_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMediaGroup")
+        .with { |req| req.body.exclude?('caption') }
+        .to_return(
+          status: 200,
+          body: { ok: true, result: [{ message_id: 'telegram_media' }] }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+
+      expect(telegram_channel.send_message_on_telegram(message)).to eq('telegram_media')
+      expect(a_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMessage")).to have_been_made.once
+      expect(a_request(:post, "https://api.telegram.org/bot#{telegram_channel.bot_token}/sendMediaGroup")).to have_been_made.once
     end
   end
 end
