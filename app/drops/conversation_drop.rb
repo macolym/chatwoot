@@ -28,7 +28,45 @@ class ConversationDrop < BaseDrop
     custom_attributes.transform_keys(&:to_s)
   end
 
+  def queue_position
+    return 0 unless @obj.try(:open?)
+    return 0 if @obj.try(:assignee_id).present?
+
+    @obj.inbox.conversations.where(account_id: @obj.account_id).open.unassigned.count
+  end
+
+  def avg_wait_time_seconds
+    avg_first_response_seconds
+  end
+
+  def avg_wait_time_minutes
+    secs = avg_first_response_seconds
+    return 0 if secs.zero?
+
+    (secs / 60.0).ceil
+  end
+
   private
+
+  def avg_first_response_seconds
+    @avg_first_response_seconds ||= fetch_avg_first_response_seconds
+  end
+
+  def fetch_avg_first_response_seconds
+    account = @obj.try(:account)
+    return 0 unless account
+
+    tz = ActiveSupport::TimeZone[account.report_time_zone.to_s] || ActiveSupport::TimeZone['UTC']
+    today_range = tz.now.beginning_of_day..tz.now
+    result = account.reporting_events
+                    .where(
+                      name: 'first_response',
+                      inbox_id: @obj.try(:inbox_id),
+                      created_at: today_range
+                    )
+                    .average(:value)
+    (result || 0).to_i
+  end
 
   def message_sender_name(sender)
     return 'Bot' if sender.blank?

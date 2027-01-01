@@ -80,7 +80,10 @@ RSpec.describe AutoAssignment::AssignmentJob, type: :job do
   end
 
   describe '.enqueue_for_inbox' do
-    after { Redis::Alfred.delete(format(Redis::Alfred::AUTO_ASSIGNMENT_IN_FLIGHT_KEY, inbox_id: inbox.id)) }
+    after do
+      Redis::Alfred.delete(format(Redis::Alfred::AUTO_ASSIGNMENT_IN_FLIGHT_KEY, inbox_id: inbox.id))
+      Redis::Alfred.delete(format(Redis::Alfred::AUTO_ASSIGNMENT_PENDING_KEY, inbox_id: inbox.id))
+    end
 
     it 'enqueues one run per inbox and coalesces concurrent triggers' do
       allow(described_class).to receive(:perform_later).and_return(true)
@@ -88,6 +91,35 @@ RSpec.describe AutoAssignment::AssignmentJob, type: :job do
       expect(described_class.enqueue_for_inbox(inbox.id)).to be(true)
       expect(described_class.enqueue_for_inbox(inbox.id)).to be(false)
       expect(described_class).to have_received(:perform_later).once
+    end
+
+    it 'marks a pending run when an enqueue is coalesced while a run is in flight' do
+      allow(described_class).to receive(:perform_later).and_return(true)
+      described_class.enqueue_for_inbox(inbox.id)
+
+      expect(described_class.enqueue_for_inbox(inbox.id)).to be(false)
+      pending_key = format(Redis::Alfred::AUTO_ASSIGNMENT_PENDING_KEY, inbox_id: inbox.id)
+      expect(Redis::Alfred.get(pending_key)).to eq('1')
+    end
+
+    it 'drains a pending run after finishing the current run' do
+      allow(AutoAssignment::AssignmentService).to receive(:new)
+        .and_return(instance_double(AutoAssignment::AssignmentService, perform_bulk_assignment: 0))
+      key = format(Redis::Alfred::AUTO_ASSIGNMENT_IN_FLIGHT_KEY, inbox_id: inbox.id)
+      pending_key = format(Redis::Alfred::AUTO_ASSIGNMENT_PENDING_KEY, inbox_id: inbox.id)
+      Redis::Alfred.set(key, 'token', ex: 300)
+      Redis::Alfred.set(pending_key, '1', ex: 300)
+      expect(described_class).to receive(:enqueue_for_inbox).with(inbox.id)
+
+      described_class.new.perform(inbox_id: inbox.id, token: 'token')
+    end
+
+    it 'does not enqueue again when there is no pending run' do
+      allow(AutoAssignment::AssignmentService).to receive(:new)
+        .and_return(instance_double(AutoAssignment::AssignmentService, perform_bulk_assignment: 0))
+      expect(described_class).not_to receive(:enqueue_for_inbox)
+
+      described_class.new.perform(inbox_id: inbox.id, token: 'token')
     end
 
     it 'does not release a newer run marker when its own token is stale' do

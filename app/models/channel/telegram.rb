@@ -22,6 +22,7 @@ class Channel::Telegram < ApplicationRecord
 
   self.table_name = 'channel_telegram'
   EDITABLE_ATTRS = [:bot_token].freeze
+  CAPTION_MAX_LENGTH = 1024
 
   before_validation :ensure_valid_bot_token, on: :create
   validates :bot_token, presence: true, uniqueness: true
@@ -36,9 +37,32 @@ class Channel::Telegram < ApplicationRecord
   end
 
   def send_message_on_telegram(message)
-    message_id = send_message(message) if message.outgoing_content.present?
-    message_id = Telegram::SendAttachmentsService.new(message: message).perform if message.attachments.present?
-    message_id
+    if message.attachments.present?
+      send_message(message) if separate_text_message?(message)
+      Telegram::SendAttachmentsService.new(message: message).perform
+    elsif message.outgoing_content.present?
+      send_message(message)
+    end
+  end
+
+  def telegram_outgoing_text(message)
+    text = message.outgoing_content
+    return text unless prepend_sender_name?(message)
+
+    sender_name = formatted_sender_name(message)
+    return text if sender_name.blank?
+
+    sender_prefix = "<b>#{CGI.escapeHTML(sender_name)}:</b>"
+    text.present? ? "#{sender_prefix}\n#{text}" : sender_prefix
+  end
+
+  def telegram_attachment_caption(message)
+    return if message.content_type == 'input_select'
+
+    caption = telegram_outgoing_text(message)
+    return if caption.blank? || caption.length > CAPTION_MAX_LENGTH
+
+    caption
   end
 
   def get_telegram_profile_image(user_id)
@@ -69,7 +93,10 @@ class Channel::Telegram < ApplicationRecord
   end
 
   def chat_id(message)
-    message.conversation[:additional_attributes]['chat_id']
+    conversation = message.conversation
+    explicit_chat_id_from(conversation) ||
+      telegram_fallback_chat_id_from_contact_inbox(conversation) ||
+      telegram_fallback_chat_id_from_contact(conversation.contact)
   end
 
   def business_connection_id(message)
@@ -81,6 +108,23 @@ class Channel::Telegram < ApplicationRecord
   end
 
   private
+
+  # Conversations created from Contacts use ConversationBuilder, which does not copy Telegram
+  # chat_id into additional_attributes. For private chats, contact_inbox.source_id matches Telegram chat id.
+  def explicit_chat_id_from(conversation)
+    attrs = conversation.additional_attributes || {}
+    attrs['chat_id'].presence || attrs[:chat_id].presence
+  end
+
+  def telegram_fallback_chat_id_from_contact_inbox(conversation)
+    conversation.contact_inbox&.source_id.presence
+  end
+
+  def telegram_fallback_chat_id_from_contact(contact)
+    return unless contact
+
+    contact.additional_attributes&.dig('social_telegram_user_id').presence
+  end
 
   def ensure_valid_bot_token
     response = HTTParty.get("#{telegram_api_url}/getMe")
@@ -101,10 +145,24 @@ class Channel::Telegram < ApplicationRecord
     errors.add(:bot_token, 'error setting up the webook') unless response.success?
   end
 
+  def separate_text_message?(message)
+    return false if message.outgoing_content.blank?
+
+    message.content_type == 'input_select' || telegram_attachment_caption(message).nil?
+  end
+
+  def prepend_sender_name?(message)
+    message.outgoing? && message.sender.present? && !message.private?
+  end
+
+  def formatted_sender_name(message)
+    message.sender.try(:name)&.strip&.upcase
+  end
+
   def send_message(message)
     response = message_request(
       chat_id(message),
-      message.outgoing_content,
+      telegram_outgoing_text(message),
       reply_markup(message),
       reply_to_message_id(message),
       business_connection_id: business_connection_id(message)

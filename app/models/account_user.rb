@@ -44,6 +44,7 @@ class AccountUser < ApplicationRecord
   after_save :update_presence_in_redis, if: :saved_change_to_availability?
   after_commit :invalidate_filtered_unread_count_visibility, on: [:create, :destroy]
   after_update_commit :invalidate_filtered_unread_count_visibility_update, if: :filtered_unread_count_visibility_changed?
+  after_commit :enqueue_auto_assignment_for_inboxes, on: :update, if: :became_available_for_assignment?
 
   validates :user_id, uniqueness: { scope: :account_id }
   validate :accepts_conversations_or_calls
@@ -92,6 +93,19 @@ class AccountUser < ApplicationRecord
 
   def update_presence_in_redis
     OnlineStatusTracker.set_status(account.id, user.id, availability)
+  end
+
+  def became_available_for_assignment?
+    online? && accepts_conversations && (saved_change_to_availability? || saved_change_to_accepts_conversations?)
+  end
+
+  def enqueue_auto_assignment_for_inboxes
+    return unless account.feature_enabled?('assignment_v2')
+
+    user.inboxes
+        .where(account_id: account_id, enable_auto_assignment: true)
+        .joins(:assignment_policy)
+        .find_each { |inbox| AutoAssignment::AssignmentJob.enqueue_for_inbox(inbox.id) }
   end
 
   def filtered_unread_count_visibility_changed?

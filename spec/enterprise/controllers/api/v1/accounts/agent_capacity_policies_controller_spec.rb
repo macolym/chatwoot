@@ -173,6 +173,18 @@ RSpec.describe 'Agent Capacity Policies API', type: :request do
         expect(response.parsed_body['name']).to eq('Updated Policy')
       end
 
+      it 'enqueues redistribution for inboxes limited by the updated policy' do
+        expect(AutoAssignment::SettingsRedistributionService)
+          .to receive(:enqueue_for_agent_capacity_policy).with(agent_capacity_policy)
+
+        put "/api/v1/accounts/#{account.id}/agent_capacity_policies/#{agent_capacity_policy.id}",
+            params: { agent_capacity_policy: { name: 'Updated Policy' } },
+            headers: administrator.create_new_auth_token,
+            as: :json
+
+        expect(response).to have_http_status(:success)
+      end
+
       it 'updates exclusion rules when administrator' do
         params = {
           agent_capacity_policy: {

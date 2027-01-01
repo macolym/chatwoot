@@ -68,6 +68,11 @@ import { LOCAL_STORAGE_KEYS } from 'dashboard/constants/localStorage';
 import { FEATURE_FLAGS } from 'dashboard/featureFlags';
 import { LocalStorage } from 'shared/helpers/localStorage';
 import { emitter } from 'shared/helpers/mitt';
+const QUEUE_WAIT_VARIABLE_KEYS = new Set([
+  'conversation.queue_position',
+  'conversation.avg_wait_time_seconds',
+  'conversation.avg_wait_time_minutes',
+]);
 const EmojiIconPicker = defineAsyncComponent(
   () =>
     import('dashboard/components-next/emoji-icon-picker/EmojiIconPicker.vue')
@@ -1016,7 +1021,7 @@ export default {
       const undefinedVariables = getUndefinedVariablesInMessage({
         message: this.message,
         variables: this.messageVariables,
-      });
+      }).filter(v => !QUEUE_WAIT_VARIABLE_KEYS.has(v));
       if (undefinedVariables.length > 0) {
         const undefinedVariablesCount =
           undefinedVariables.length > 1 ? undefinedVariables.length : 1;

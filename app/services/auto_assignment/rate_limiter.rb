@@ -13,6 +13,12 @@ class AutoAssignment::RateLimiter
     end
   end
 
+  def release_assignment(conversation)
+    Redis::Alfred.pipelined do |pipeline|
+      pipeline.zrem(assignment_key, conversation.id)
+    end
+  end
+
   def current_count
     Redis::Alfred.zcount(assignment_key, "(#{window_start}", '+inf')
   end

@@ -77,21 +77,19 @@ class Telegram::IncomingMessageService
   end
 
   def set_conversation
-    # if lock to single conversation is disabled, we will create a new conversation if previous conversation is resolved
-    @conversation = if @inbox.lock_to_single_conversation
-                      @contact_inbox.conversations.last
-                    else
-                      @contact_inbox.conversations
-                                    .where.not(status: :resolved).last
-                    end
-    return if @conversation
-
-    @conversation = ::Conversation.create!(conversation_params)
+    @conversation = Conversations::ContactInboxResolver.new(
+      contact_inbox: @contact_inbox,
+      attributes: conversation_params
+    ).perform
   end
 
   def contact_attributes
+    full_name = "#{telegram_params_first_name} #{telegram_params_last_name}".strip.presence
+    full_name ||= "@#{telegram_params_username}" if telegram_params_username.present?
+
     {
-      name: "#{telegram_params_first_name} #{telegram_params_last_name}",
+      name: full_name,
+      identifier: "telegram:#{telegram_params_from_id}",
       additional_attributes: additional_attributes
     }
   end

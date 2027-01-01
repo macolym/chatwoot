@@ -139,6 +139,36 @@ shared_examples_for 'auto_assignment_handler' do
 
         expect(AutoAssignment::AssignmentJob).not_to have_received(:enqueue_for_inbox)
       end
+
+      it 'enqueues the assignment job when an assigned conversation is unassigned' do
+        conversation
+        expect(AutoAssignment::AssignmentJob).to have_received(:enqueue_for_inbox).with(inbox.id).once
+
+        conversation.update!(assignee: agent)
+        expect(AutoAssignment::AssignmentJob).to have_received(:enqueue_for_inbox).with(inbox.id).once
+
+        conversation.update!(assignee: nil)
+
+        expect(AutoAssignment::AssignmentJob).to have_received(:enqueue_for_inbox).with(inbox.id).twice
+      end
+
+      it 'releases the fair distribution slot when an assigned conversation is resolved' do
+        conversation.update!(assignee: agent)
+        rate_limiter = instance_double(AutoAssignment::RateLimiter)
+        expect(AutoAssignment::RateLimiter).to receive(:new).with(inbox: inbox, agent: agent).and_return(rate_limiter)
+        expect(rate_limiter).to receive(:release_assignment).with(conversation)
+
+        conversation.update!(status: :resolved)
+      end
+
+      it 'releases the fair distribution slot when an assigned conversation is unassigned' do
+        conversation.update!(assignee: agent)
+        rate_limiter = instance_double(AutoAssignment::RateLimiter)
+        expect(AutoAssignment::RateLimiter).to receive(:new).with(inbox: inbox, agent: agent).and_return(rate_limiter)
+        expect(rate_limiter).to receive(:release_assignment).with(conversation)
+
+        conversation.update!(assignee: nil)
+      end
     end
 
     it 'gets triggered on update only when status changes to open' do

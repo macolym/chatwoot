@@ -32,6 +32,18 @@ RSpec.describe 'Agent Capacity Policy Inbox Limits API', type: :request do
         expect(json_response['inbox_id']).to eq(inbox.id)
       end
 
+      it 'enqueues auto assignment redistribution after creating the limit' do
+        expect(AutoAssignment::SettingsRedistributionService)
+          .to receive(:enqueue_for_inbox).with(have_attributes(id: inbox.id))
+
+        post "/api/v1/accounts/#{account.id}/agent_capacity_policies/#{agent_capacity_policy.id}/inbox_limits",
+             params: { inbox_id: inbox.id, conversation_limit: 10 },
+             headers: administrator.create_new_auth_token,
+             as: :json
+
+        expect(response).to have_http_status(:success)
+      end
+
       it 'prevents duplicate inbox assignments' do
         create(:inbox_capacity_limit, agent_capacity_policy: agent_capacity_policy, inbox: inbox)
 
@@ -59,6 +71,18 @@ RSpec.describe 'Agent Capacity Policy Inbox Limits API', type: :request do
         expect(response).to have_http_status(:success)
         expect(response.parsed_body['conversation_limit']).to eq(15)
         expect(inbox_limit.reload.conversation_limit).to eq(15)
+      end
+
+      it 'enqueues auto assignment redistribution after updating the limit' do
+        expect(AutoAssignment::SettingsRedistributionService)
+          .to receive(:enqueue_for_inbox).with(have_attributes(id: inbox.id))
+
+        put "/api/v1/accounts/#{account.id}/agent_capacity_policies/#{agent_capacity_policy.id}/inbox_limits/#{inbox_limit.id}",
+            params: { conversation_limit: 15 },
+            headers: administrator.create_new_auth_token,
+            as: :json
+
+        expect(response).to have_http_status(:success)
       end
     end
   end

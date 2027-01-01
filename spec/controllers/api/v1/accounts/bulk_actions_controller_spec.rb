@@ -58,6 +58,20 @@ RSpec.describe 'Api::V1::Accounts::BulkActionsController', type: :request do
         expect(response).to have_http_status(:unprocessable_entity)
       end
 
+      it 'Accepts zero as a request to remove the assignee' do
+        Conversation.first.update!(assignee_id: agent_1.id)
+        params = { type: 'Conversation', fields: { assignee_id: 0 }, ids: [Conversation.first.display_id] }
+
+        perform_enqueued_jobs do
+          post "/api/v1/accounts/#{account.id}/bulk_actions",
+               headers: agent.create_new_auth_token,
+               params: params
+        end
+
+        expect(response).to have_http_status(:success)
+        expect(Conversation.first.reload.assignee_id).to be_nil
+      end
+
       it 'Rejects bulk assignment to a team outside the account' do
         other_team = create(:team, account: create(:account))
 

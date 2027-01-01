@@ -72,6 +72,48 @@ RSpec.describe Telegram::SendAttachmentsService do
       end
     end
 
+    context 'when message has an outgoing agent sender' do
+      let(:user) { create(:user, name: 'Macoly Melo') }
+
+      before do
+        message.assign_attributes(message_type: :outgoing, sender: user, content: '')
+        2.times { attach_file_to_message(message, 'image', 'sample.png', 'image/png') }
+        message.save!
+      end
+
+      it 'adds sender name as caption on the first attachment only' do
+        service.perform
+
+        expect(a_request(:post, "#{telegram_api_url}/sendMediaGroup").with do |req|
+          media = JSON.parse(CGI.parse(req.body)['media'].first)
+          media.first['caption'] == '<b>MACOLY MELO:</b>' &&
+            media.first['parse_mode'] == 'HTML' &&
+            media.drop(1).all? { |item| item['caption'].nil? }
+        end).to have_been_made.once
+      end
+    end
+
+    context 'when outgoing agent sender sends documents' do
+      let(:user) { create(:user, name: 'Macoly Melo') }
+
+      before do
+        message.assign_attributes(message_type: :outgoing, sender: user, content: 'caption')
+        2.times { attach_file_to_message(message, 'file', 'sample.pdf', 'application/pdf') }
+        message.save!
+      end
+
+      it 'adds caption and parse_mode on the first document only' do
+        service.perform
+
+        expect(a_request(:post, "#{telegram_api_url}/sendDocument").with do |req|
+          req.body.include?("<b>MACOLY MELO:</b>\ncaption") && req.body.include?('name="parse_mode"')
+        end).to have_been_made.once
+        expect(a_request(:post, "#{telegram_api_url}/sendDocument").with do |req|
+          req.body.exclude?('<b>MACOLY MELO:</b>')
+        end).to have_been_made.once
+      end
+    end
+
     context 'when all attachments are audio' do
       before do
         2.times { attach_file_to_message(message, 'audio', 'sample.mp3', 'audio/mpeg') }

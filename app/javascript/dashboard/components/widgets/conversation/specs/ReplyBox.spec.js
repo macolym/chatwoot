@@ -770,6 +770,40 @@ describe('ReplyBox', () => {
     });
   });
 
+  describe('undefined variable warning', () => {
+    it('does not warn for the server-side queue wait variables', async () => {
+      const { wrapper } = mountWith({ chat: REPLIABLE });
+      await flushPromises();
+      wrapper.vm.message =
+        '{{ conversation.queue_position }} {{ conversation.avg_wait_time_seconds }} {{ conversation.avg_wait_time_minutes }}';
+      const confirmOnSendReply = vi
+        .spyOn(wrapper.vm, 'confirmOnSendReply')
+        .mockImplementation(() => {});
+
+      await wrapper.vm.onSendReply();
+
+      expect(confirmOnSendReply).toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it('still warns for a standard variable with no value', async () => {
+      const { wrapper } = mountWith({ chat: REPLIABLE });
+      await flushPromises();
+      wrapper.vm.message = 'Hello {{ contact.phone }}';
+      const confirmOnSendReply = vi
+        .spyOn(wrapper.vm, 'confirmOnSendReply')
+        .mockImplementation(() => {});
+      const showConfirmation = vi.fn().mockResolvedValue(false);
+      wrapper.vm.$refs.confirmDialog.showConfirmation = showConfirmation;
+
+      await wrapper.vm.onSendReply();
+
+      expect(showConfirmation).toHaveBeenCalled();
+      expect(confirmOnSendReply).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+  });
+
   describe('inline no-reply note', () => {
     it('shows the no-reply reason inside the reply box and dismisses it on close', async () => {
       const { wrapper } = mountWith({ chat: REPLIABLE });

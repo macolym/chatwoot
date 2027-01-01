@@ -356,6 +356,19 @@ RSpec.describe 'Contacts API', type: :request do
         expect(response.body).not_to include(contact1.email)
       end
 
+      it 'matches the contact by telegram username' do
+        contact_telegram = create(:contact, :with_email, name: 'Telegram User', account: account, email: 'telegram@test.com',
+                                                         additional_attributes: { social_telegram_user_name: 'sojan_tg' })
+        get "/api/v1/accounts/#{account.id}/contacts/search",
+            params: { q: 'sojan_tg' },
+            headers: admin.create_new_auth_token,
+            as: :json
+
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include(contact_telegram.email)
+        expect(response.body).not_to include(contact1.email)
+      end
+
       it 'matches the resolved contact respecting the identifier character casing' do
         contact_normal = create(:contact, name: 'testcontact', account: account, identifier: 'testidentifer')
         contact_special = create(:contact, name: 'testcontact', account: account, identifier: 'TestIdentifier')

@@ -25,7 +25,11 @@ class Api::V1::Accounts::BulkActionsController < Api::V1::Accounts::BaseControll
     fields = conversation_params[:fields] || {}
 
     assignee_id = fields[:assignee_id]
-    return render_could_not_create_error('Invalid assignee_id') if !assignee_id.nil? && !@current_account.users.exists?(id: assignee_id)
+    # The dashboard sends 0 to remove the assignee; accept '0' from form-encoded requests too.
+    unless [nil, 0, '0'].include?(assignee_id) || @current_account.users.exists?(id: assignee_id)
+      render_could_not_create_error('Invalid assignee_id')
+      return
+    end
 
     team_id = fields[:team_id]
     # The dashboard sends 0 to remove the team assignment; accept '0' from form-encoded requests too.

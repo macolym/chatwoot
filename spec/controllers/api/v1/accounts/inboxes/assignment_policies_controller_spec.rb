@@ -98,6 +98,18 @@ RSpec.describe 'Inbox Assignment Policies API', type: :request do
         expect(inbox.reload.inbox_assignment_policy.assignment_policy).to eq(assignment_policy)
       end
 
+      it 'enqueues auto assignment redistribution after attaching the policy' do
+        expect(AutoAssignment::SettingsRedistributionService)
+          .to receive(:enqueue_for_inbox).with(have_attributes(id: inbox.id))
+
+        post "/api/v1/accounts/#{account.id}/inboxes/#{inbox.id}/assignment_policy",
+             params: { assignment_policy_id: assignment_policy.id },
+             headers: admin.create_new_auth_token,
+             as: :json
+
+        expect(response).to have_http_status(:success)
+      end
+
       it 'returns not found for invalid assignment policy' do
         post "/api/v1/accounts/#{account.id}/inboxes/#{inbox.id}/assignment_policy",
              params: { assignment_policy_id: 999_999 },
