@@ -120,18 +120,16 @@ class Whatsapp::IncomingMessageBaseService
     # `to` and has no way to address one, so anchoring a thread there would produce a conversation
     # nobody can answer. That provider keeps the contact wide reuse it had, which lands every message
     # on the phone backed thread it can actually reply through.
-    conversations = addressable_identifiers? ? @contact_inbox.conversations : @contact.conversations.where(inbox_id: @inbox.id)
-    # if lock to single conversation is disabled, we will create a new conversation if previous conversation is resolved
-    @conversation = if @inbox.lock_to_single_conversation
-                      conversations.last
-                    else
-                      conversations.where.not(status: :resolved).last
-                    end
-    return if @conversation
+    @conversation = Conversations::ContactInboxResolver.new(
+      contact_inbox: @contact_inbox,
+      attributes: conversation_params,
+      lookup_scope: whatsapp_conversation_scope,
+      before_create: existing_conversation_only ? method(:raise_conversation_requires_lock!) : nil
+    ).perform
+  end
 
-    raise_conversation_requires_lock! if existing_conversation_only
-
-    @conversation = ::Conversation.create!(conversation_params)
+  def whatsapp_conversation_scope
+    addressable_identifiers? ? @contact_inbox.conversations : @contact.conversations.where(inbox_id: @inbox.id)
   end
 
   def raise_conversation_requires_lock!
