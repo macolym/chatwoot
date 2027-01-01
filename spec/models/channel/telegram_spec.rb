@@ -55,6 +55,45 @@ RSpec.describe Channel::Telegram do
     end
   end
 
+  describe '#chat_id' do
+    it 'returns explicit chat_id from conversation additional_attributes' do
+      conversation = create(:conversation, inbox: telegram_channel.inbox, additional_attributes: { 'chat_id' => '123' })
+      message = create(:message, conversation: conversation)
+
+      expect(telegram_channel.chat_id(message)).to eq('123')
+    end
+
+    it 'falls back to contact_inbox source_id when chat_id is missing' do
+      contact = create(:contact, account: telegram_channel.account)
+      contact_inbox = create(:contact_inbox, inbox: telegram_channel.inbox, contact: contact, source_id: '987654321')
+      conversation = create(:conversation, inbox: telegram_channel.inbox, contact: contact, contact_inbox: contact_inbox,
+                                           additional_attributes: {})
+      message = create(:message, conversation: conversation)
+
+      expect(telegram_channel.chat_id(message)).to eq('987654321')
+    end
+
+    it 'falls back to social_telegram_user_id when contact_inbox is unavailable' do
+      contact = create(:contact, account: telegram_channel.account, additional_attributes: { social_telegram_user_id: 555 })
+      conversation = create(:conversation, inbox: telegram_channel.inbox, contact: contact, additional_attributes: {})
+      message = create(:message, conversation: conversation)
+      allow(conversation).to receive(:contact_inbox).and_return(nil)
+      allow(message).to receive(:conversation).and_return(conversation)
+
+      expect(telegram_channel.chat_id(message)).to eq(555)
+    end
+
+    it 'does not fall back to the generic contact identifier' do
+      contact = create(:contact, account: telegram_channel.account, identifier: 'telegram:123')
+      conversation = create(:conversation, inbox: telegram_channel.inbox, contact: contact, additional_attributes: {})
+      message = create(:message, conversation: conversation)
+      allow(conversation).to receive(:contact_inbox).and_return(nil)
+      allow(message).to receive(:conversation).and_return(conversation)
+
+      expect(telegram_channel.chat_id(message)).to be_nil
+    end
+  end
+
   context 'when a valid message and empty attachments' do
     it 'send message' do
       message = create(:message, message_type: :outgoing, content: 'test',

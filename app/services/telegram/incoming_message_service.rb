@@ -84,8 +84,12 @@ class Telegram::IncomingMessageService
   end
 
   def contact_attributes
+    full_name = "#{telegram_params_first_name} #{telegram_params_last_name}".strip.presence
+    full_name ||= "@#{telegram_params_username}" if telegram_params_username.present?
+
     {
-      name: "#{telegram_params_first_name} #{telegram_params_last_name}",
+      name: full_name,
+      identifier: "telegram:#{telegram_params_from_id}",
       additional_attributes: additional_attributes
     }
   end

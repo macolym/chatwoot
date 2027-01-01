@@ -17,6 +17,7 @@ describe Contacts::ContactableInboxesService do
   let!(:api_inbox) { create(:inbox, channel: api_channel, account: account) }
   let!(:website_inbox) { create(:inbox, channel: create(:channel_widget, account: account), account: account) }
   let!(:sms_inbox) { create(:inbox, channel: create(:channel_sms, account: account), account: account) }
+  let!(:telegram_inbox) { create(:channel_telegram, account: account).inbox }
 
   describe '#get' do
     it 'returns the contactable inboxes for the contact' do
@@ -39,6 +40,20 @@ describe Contacts::ContactableInboxesService do
       expect(contactable_inboxes.pluck(:inbox)).not_to include(website_inbox)
       expect(contactable_inboxes.pluck(:inbox)).not_to include(facebook_inbox)
       expect(contactable_inboxes.pluck(:inbox)).not_to include(twitter_inbox)
+    end
+
+    context 'when telegram inbox is available' do
+      it 'returns existing source id if contact inbox exists' do
+        contact_inbox = create(:contact_inbox, inbox: telegram_inbox, contact: contact, source_id: '987654321')
+
+        contactable_inboxes = described_class.new(contact: contact).get
+        expect(contactable_inboxes).to include({ source_id: contact_inbox.source_id, inbox: telegram_inbox })
+      end
+
+      it 'does not return telegram inbox without a contact inbox' do
+        contactable_inboxes = described_class.new(contact: contact).get
+        expect(contactable_inboxes.pluck(:inbox)).not_to include(telegram_inbox)
+      end
     end
 
     context 'when api inbox is available' do

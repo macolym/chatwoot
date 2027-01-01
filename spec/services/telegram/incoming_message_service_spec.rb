@@ -57,7 +57,28 @@ describe Telegram::IncomingMessageService do
         described_class.new(inbox: telegram_channel.inbox, params: params).perform
         expect(telegram_channel.inbox.conversations.count).not_to eq(0)
         expect(contact_for.name).to eq('Sojan Jose')
+        expect(contact_for.identifier).to eq('telegram:23')
         expect(telegram_channel.inbox.messages.first.content).to eq('test')
+      end
+    end
+
+    context 'when first and last name are blank' do
+      it 'falls back to the telegram username' do
+        params = {
+          'update_id' => 2_342_342_343_242,
+          'message' => {
+            'text' => 'test',
+            'message_id' => 1,
+            'from' => { 'id' => 23, 'is_bot' => false, 'first_name' => '', 'last_name' => '', 'username' => 'sojan',
+                        'language_code' => 'en' },
+            'chat' => { 'id' => 23, 'first_name' => '', 'last_name' => '', 'username' => 'sojan', 'type' => 'private' },
+            'date' => 1_631_132_077
+          }
+        }.with_indifferent_access
+        described_class.new(inbox: telegram_channel.inbox, params: params).perform
+
+        expect(contact_for.name).to eq('@sojan')
+        expect(contact_for.identifier).to eq('telegram:23')
       end
     end
 
