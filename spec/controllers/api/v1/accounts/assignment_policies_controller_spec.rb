@@ -215,6 +215,18 @@ RSpec.describe 'Assignment Policies API', type: :request do
         expect(assignment_policy.fair_distribution_limit).to eq(20)
       end
 
+      it 'enqueues redistribution for inboxes using the updated policy' do
+        expect(AutoAssignment::SettingsRedistributionService)
+          .to receive(:enqueue_for_assignment_policy).with(assignment_policy)
+
+        put "/api/v1/accounts/#{account.id}/assignment_policies/#{assignment_policy.id}",
+            headers: admin.create_new_auth_token,
+            params: update_params,
+            as: :json
+
+        expect(response).to have_http_status(:success)
+      end
+
       it 'allows partial updates' do
         partial_params = { assignment_policy: { enabled: false } }
 

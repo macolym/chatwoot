@@ -93,6 +93,18 @@ RSpec.describe 'Inbox Member API', type: :request do
         expect(inbox.inbox_members&.second&.user).to eq(agent_to_add)
       end
 
+      it 'enqueues auto assignment redistribution after adding members' do
+        expect(AutoAssignment::SettingsRedistributionService)
+          .to receive(:enqueue_for_inbox).with(have_attributes(id: inbox.id))
+
+        post "/api/v1/accounts/#{account.id}/inbox_members",
+             headers: administrator.create_new_auth_token,
+             params: { inbox_id: inbox.id, user_ids: [old_agent.id, agent_to_add.id] },
+             as: :json
+
+        expect(response).to have_http_status(:success)
+      end
+
       it 'renders not found when inbox not found' do
         params = { inbox_id: nil, user_ids: [agent_to_add.id] }
 
@@ -202,6 +214,18 @@ RSpec.describe 'Inbox Member API', type: :request do
         expect(response).to have_http_status(:success)
         expect(inbox.inbox_members&.count).to eq(1)
         expect(inbox.inbox_members&.first&.user).to eq(agent_to_add)
+      end
+
+      it 'enqueues auto assignment redistribution after updating members' do
+        expect(AutoAssignment::SettingsRedistributionService)
+          .to receive(:enqueue_for_inbox).with(have_attributes(id: inbox.id))
+
+        patch "/api/v1/accounts/#{account.id}/inbox_members",
+              headers: administrator.create_new_auth_token,
+              params: { inbox_id: inbox.id, user_ids: [agent_to_add.id] },
+              as: :json
+
+        expect(response).to have_http_status(:success)
       end
 
       it 'renders not found when inbox not found' do

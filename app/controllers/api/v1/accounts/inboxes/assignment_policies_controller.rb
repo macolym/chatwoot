@@ -15,6 +15,9 @@ class Api::V1::Accounts::Inboxes::AssignmentPoliciesController < Api::V1::Accoun
     remove_inbox_assignment_policy
     @inbox_assignment_policy = @inbox.create_inbox_assignment_policy!(assignment_policy: @assignment_policy)
     @assignment_policy = @inbox.assignment_policy
+    ActiveRecord.after_all_transactions_commit do
+      AutoAssignment::SettingsRedistributionService.enqueue_for_inbox(@inbox)
+    end
   end
 
   def destroy

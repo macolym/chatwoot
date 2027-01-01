@@ -10,10 +10,16 @@ class Api::V1::Accounts::AgentCapacityPolicies::InboxLimitsController < Api::V1:
       inbox: @inbox,
       conversation_limit: permitted_params[:conversation_limit]
     )
+    ActiveRecord.after_all_transactions_commit do
+      AutoAssignment::SettingsRedistributionService.enqueue_for_inbox(@inbox)
+    end
   end
 
   def update
     @inbox_limit.update!(conversation_limit: permitted_params[:conversation_limit])
+    ActiveRecord.after_all_transactions_commit do
+      AutoAssignment::SettingsRedistributionService.enqueue_for_inbox(@inbox_limit.inbox)
+    end
   end
 
   def destroy

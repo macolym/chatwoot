@@ -14,6 +14,9 @@ class Api::V1::Accounts::AssignmentPoliciesController < Api::V1::Accounts::BaseC
 
   def update
     @assignment_policy.update!(assignment_policy_params)
+    ActiveRecord.after_all_transactions_commit do
+      AutoAssignment::SettingsRedistributionService.enqueue_for_assignment_policy(@assignment_policy)
+    end
   end
 
   def destroy
