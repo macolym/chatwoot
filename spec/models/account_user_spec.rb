@@ -28,6 +28,63 @@ RSpec.describe AccountUser do
     end
   end
 
+  describe 'assignment redistribution on availability changes' do
+    before do
+      account_user.account.enable_features!('assignment_v2')
+      create(:inbox_member, inbox: inbox, user: account_user.user)
+      create(:inbox_assignment_policy, inbox: inbox, assignment_policy: create(:assignment_policy, account: account_user.account))
+    end
+
+    it 'enqueues assignment when the agent comes online' do
+      account_user.update!(availability: :offline)
+      expect(AutoAssignment::AssignmentJob).to receive(:enqueue_for_inbox).with(inbox.id)
+
+      account_user.update!(availability: :online)
+    end
+
+    it 'enqueues assignment when the agent starts accepting conversations' do
+      account_user.update!(accepts_conversations: false)
+      expect(AutoAssignment::AssignmentJob).to receive(:enqueue_for_inbox).with(inbox.id)
+
+      account_user.update!(accepts_conversations: true)
+    end
+
+    it 'does not enqueue when the agent goes offline' do
+      expect(AutoAssignment::AssignmentJob).not_to receive(:enqueue_for_inbox)
+
+      account_user.update!(availability: :offline)
+    end
+
+    it 'does not enqueue when the agent stops accepting conversations' do
+      expect(AutoAssignment::AssignmentJob).not_to receive(:enqueue_for_inbox)
+
+      account_user.update!(accepts_conversations: false)
+    end
+
+    it 'does not enqueue when availability changes while the agent does not accept conversations' do
+      account_user.update!(availability: :offline, accepts_conversations: false)
+      expect(AutoAssignment::AssignmentJob).not_to receive(:enqueue_for_inbox)
+
+      account_user.update!(availability: :online)
+    end
+
+    it 'does not enqueue when assignment_v2 is disabled' do
+      account_user.account.disable_features!('assignment_v2')
+      account_user.update!(availability: :offline)
+      expect(AutoAssignment::AssignmentJob).not_to receive(:enqueue_for_inbox)
+
+      account_user.update!(availability: :online)
+    end
+
+    it 'does not enqueue for inboxes without an assignment policy' do
+      inbox.inbox_assignment_policy.destroy!
+      account_user.update!(availability: :offline)
+      expect(AutoAssignment::AssignmentJob).not_to receive(:enqueue_for_inbox)
+
+      account_user.update!(availability: :online)
+    end
+  end
+
   describe 'permissions' do
     it 'returns the right permissions' do
       expect(account_user.permissions).to eq(['agent'])
